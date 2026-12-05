@@ -101,6 +101,9 @@ may still need manual correction.
 > **装不上怎么办**：双击 `启动(调试模式).bat`，把窗口里的报错截图发到 Issues。
 >
 > **If setup fails**: run `启动(调试模式).bat` and post the error output in Issues.
+>
+> **启动器没了 / 环境坏了 / 报错看不懂**：看 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)。
+> **Launcher gone, environment broken, or an error you cannot read**: see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ---
 
@@ -317,6 +320,10 @@ formula-conversion-tool/
 │   └── TODO.md             Known issues
 ├── requirements.txt
 ├── run.py
+├── install.bat             One-click setup
+├── 启动.bat                 Normal launch (no console)
+├── 启动(调试模式).bat        Debug launch (console visible)
+├── TROUBLESHOOTING.md      Maintenance & troubleshooting guide
 └── LICENSE
 ```
 

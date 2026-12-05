@@ -44,8 +44,11 @@ p2t_results.json
 # ---- 本地配置 ----
 config.local.*
 
-# ---- 本机专用启动器（含本机绝对路径，不能推）----
+# ---- 本机专用启动器（由 install.bat 生成，不入库）----
 启动.lnk
 启动.bat
 启动.cmd
 启动.ps1
+启动*.bat
+启动*.cmd
+启动*.ps1
