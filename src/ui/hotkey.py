@@ -80,6 +80,11 @@ def parse_hotkey(combo: str) -> tuple[int, int]:
             raise ValueError(f'无法识别的键：{p!r}')
     if vk is None:
         raise ValueError(f'缺少主键（如 q / f1）：{combo!r}')
+    if mods == 0:
+        # Win32 RegisterHotKey 对无修饰键的组合会失败（且错误码不直观），
+        # 这里提前拦下，给出能看懂的提示
+        raise ValueError(
+            f'必须包含至少一个修饰键（ctrl / alt / shift / win）：{combo!r}')
     return mods, vk
 
 

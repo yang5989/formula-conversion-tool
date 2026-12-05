@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from ..output import MODES
 from ..settings import SETTINGS_FILE, Settings
+from .hotkey_edit import HotkeyEdit
 
 
 class SettingsDialog(QDialog):
@@ -132,13 +133,15 @@ class SettingsDialog(QDialog):
         self.cb_auto_copy.setChecked(self.settings.auto_copy)
         form.addRow('自动复制', self.cb_auto_copy)
 
-        self.ed_hotkey = QLineEdit(self.settings.hotkey)
-        self.ed_hotkey.setPlaceholderText('例：ctrl+alt+q')
+        self.ed_hotkey = HotkeyEdit(self.settings.hotkey)
         form.addRow('全局热键', self.ed_hotkey)
 
-        h1 = QLabel('格式：ctrl+alt+q / ctrl+shift+f1。修改后需重启程序生效。')
-        h1.setStyleSheet('color:#6e7681; font-size:10.5px;')
-        form.addRow('', h1)
+        self.lbl_hotkey_hint = QLabel(
+            '点击输入框，直接按下想要的组合键即可（如 Ctrl+Alt+Q）。'
+            'Esc 取消，Backspace 清空。保存后立即生效。')
+        self.lbl_hotkey_hint.setStyleSheet('color:#6e7681; font-size:10.5px;')
+        self.lbl_hotkey_hint.setWordWrap(True)
+        form.addRow('', self.lbl_hotkey_hint)
 
         self.sp_history = QSpinBox()
         self.sp_history.setRange(20, 2000)
@@ -217,9 +220,22 @@ class SettingsDialog(QDialog):
         s.default_output = self.cb_output.currentData()
         s.auto_copy = self.cb_auto_copy.isChecked()
 
-        hk = self.ed_hotkey.text().strip().lower()
+        hk = self.ed_hotkey.hotkey()
         if hk:
-            s.hotkey = hk
+            # 保存前先验证格式，避免存进一个永远注册不上的组合
+            try:
+                from .hotkey import parse_hotkey
+                parse_hotkey(hk)
+                s.hotkey = hk
+            except ValueError as e:
+                from PySide6.QtWidgets import QMessageBox
+                QMessageBox.warning(
+                    self, '热键格式不对',
+                    f'{hk!r} 无法识别：{e}\n\n'
+                    '要求：至少一个修饰键（ctrl/alt/shift/win）加一个主键。\n'
+                    '例如 ctrl+alt+q、ctrl+shift+f1。')
+                self.ed_hotkey.setFocus()
+                return
         s.history_limit = self.sp_history.value()
 
         # 提示开关

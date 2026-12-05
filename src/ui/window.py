@@ -528,7 +528,7 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def do_settings(self):
-        """打开设置对话框，保存后立即生效（热键除外，需重启）"""
+        """打开设置对话框，保存后立即生效（含热键，无需重启）"""
         from .settings_dialog import SettingsDialog
         s = get_settings()
         old_hotkey = s.hotkey
@@ -542,10 +542,68 @@ class MainWindow(QMainWindow):
             if self.history.max != s.history_limit:
                 self.history.max = s.history_limit
             if s.hotkey != old_hotkey:
-                self.statusBar().showMessage(
-                    f'热键已改为 {s.hotkey.upper()}，重启程序后生效', 8000)
+                self._reregister_hotkey(s.hotkey, old_hotkey)
             else:
                 self.statusBar().showMessage('设置已保存', 3000)
+
+    def _reregister_hotkey(self, new_combo: str, old_combo: str):
+        """
+        热键立即生效：注销旧的，注册新的。
+
+        失败时回滚设置里的值，避免用户以为改了但实际没生效。
+        """
+        # 1. 注销旧热键
+        if self._hotkey is not None:
+            try:
+                self._hotkey.stop()
+            except Exception:
+                pass
+            self._hotkey = None
+
+        # 2. 注册新热键（不收 fallback，用户明确指定的就用这个）
+        from .hotkey import WinHotkey
+        hk = WinHotkey(new_combo)
+        hk.activated.connect(self._on_hotkey)
+        ok, err = hk.start()
+
+        if ok:
+            self._hotkey = hk
+            self._actual_hotkey = new_combo
+            self._hotkey_label = new_combo.upper()
+            self.statusBar().showMessage(
+                f'热键已改为 {new_combo.upper()}，立即生效', 6000)
+            try:
+                self.btn_shot.setText(f'截图  {new_combo.upper()}')
+            except Exception:
+                pass
+        else:
+            # 注册失败 → 回滚到旧热键，别让用户以为改成功了
+            s = get_settings()
+            s.hotkey = old_combo
+            s.save()
+
+            rollback_ok = False
+            if old_combo:
+                old_hk = WinHotkey(old_combo)
+                old_hk.activated.connect(self._on_hotkey)
+                rb_ok, _ = old_hk.start()
+                if rb_ok:
+                    self._hotkey = old_hk
+                    self._actual_hotkey = old_combo
+                    self._hotkey_label = old_combo.upper()
+                    rollback_ok = True
+
+            reason = err or '未知原因'
+            tip = '已恢复原来的热键。' if rollback_ok else '原热键也无法恢复，请重新选择一个。'
+            self.statusBar().showMessage(
+                f'{new_combo.upper()} 注册失败（{reason}），{tip}', 12000)
+            notify(self, '热键注册失败',
+                   f'{new_combo.upper()} 没能注册成功：{reason}\n\n'
+                   f'{tip}\n\n'
+                   '常见原因：这个组合已被其他程序占用'
+                   '（QQ / 微信 / 输入法常占用 Ctrl+Alt+字母）。\n'
+                   '换一个组合试试，或改用 Ctrl+Shift+F 系列的键。',
+                   switch='tip_hotkey_fail', kind='warning')
 
     def _fill_from_history(self, latex: str):
         self.text.setPlainText(latex)
