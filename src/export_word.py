@@ -104,6 +104,43 @@ def latex_to_omml(latex: str) -> Optional[str]:
 
 # ---------- Word 模板 ----------
 
+def _read_clipboard_html(retries: int = 20, delay: float = 0.25) -> Optional[bytes]:
+    """
+    从剪贴板取 HTML Format，带重试。
+
+    ⚠️ 必须重试：Word 的 Copy() 返回后，剪贴板还会被它占用一小会儿，
+    此时 OpenClipboard 会报「拒绝访问」(error 5)。实测冷启动时
+    固定 sleep(0.6) 不够，偶发失败会静默退化成纯文本粘贴。
+    """
+    import win32clipboard
+
+    for _ in range(retries):
+        try:
+            win32clipboard.OpenClipboard()
+        except Exception:
+            time.sleep(delay)
+            continue
+        try:
+            fmt = win32clipboard.EnumClipboardFormats(0)
+            while fmt:
+                try:
+                    nm = win32clipboard.GetClipboardFormatName(fmt)
+                except Exception:
+                    nm = ''
+                if nm == 'HTML Format':
+                    return win32clipboard.GetClipboardData(fmt)
+                fmt = win32clipboard.EnumClipboardFormats(fmt)
+        except Exception:
+            pass
+        finally:
+            try:
+                win32clipboard.CloseClipboard()
+            except Exception:
+                pass
+        time.sleep(delay)
+    return None
+
+
 def _generate_template() -> Optional[bytes]:
     """
     让 Word 复制一个公式，把剪贴板里的 HTML 抓下来当模板。
@@ -111,37 +148,33 @@ def _generate_template() -> Optional[bytes]:
     """
     try:
         import win32com.client
-        import win32clipboard
 
-        word = win32com.client.Dispatch('Word.Application')
+        # 必须用 DispatchEx 而不是 Dispatch：Dispatch 会连到用户已经打开的
+        # Word 实例上，之后 word.Quit() 会把用户正在编辑的文档一起关掉。
+        # DispatchEx 强制新建独立进程，与用户的 Word 完全隔离。
+        word = win32com.client.DispatchEx('Word.Application')
         word.Visible = False
-        doc = word.Documents.Add()
+        doc = None
         try:
+            doc = word.Documents.Add()
             word.Selection.TypeText('x')
             r = doc.Range(0, doc.Content.End - 1)
             r.OMaths.Add(r)
             r.OMaths.Item(1).BuildUp()
             doc.OMaths.Item(1).Range.Copy()
-            time.sleep(0.6)
-
-            data = None
-            win32clipboard.OpenClipboard()
-            try:
-                fmt = win32clipboard.EnumClipboardFormats(0)
-                while fmt:
-                    try:
-                        nm = win32clipboard.GetClipboardFormatName(fmt)
-                    except Exception:
-                        nm = ''
-                    if nm == 'HTML Format':
-                        data = win32clipboard.GetClipboardData(fmt)
-                        break
-                    fmt = win32clipboard.EnumClipboardFormats(fmt)
-            finally:
-                win32clipboard.CloseClipboard()
+            time.sleep(0.3)
+            data = _read_clipboard_html()
         finally:
-            doc.Close(SaveChanges=False)
-            word.Quit()
+            # 只关自己创建的文档和自己创建的 Word 实例
+            if doc is not None:
+                try:
+                    doc.Close(SaveChanges=False)
+                except Exception:
+                    pass
+            try:
+                word.Quit()
+            except Exception:
+                pass
 
         if data:
             TEMPLATE_CACHE.parent.mkdir(parents=True, exist_ok=True)
@@ -256,7 +289,11 @@ def _inject_omml_into_fragment(frag: str, omml: str) -> Optional[str]:
 
     注意保留模板里的 <m:oMathPara> 外壳（那是块级公式容器）。
     """
-    pat = re.compile(r'<m:oMath[^>]*>.*?</m:oMath>', re.S)
+    # ⚠️ 不能用 r'<m:oMath[^>]*>'：那样会先把 <m:oMathPara> 的开标签吃掉
+    # （[^>]* 贪婪匹配到 "Para"），于是整个 oMathPara 外壳被替换掉，
+    # 却留下一个孤立的 </m:oMathPara> 闭标签 —— 标签不配对，Word 渲染异常。
+    # 这里精确匹配「oMath 后面紧跟 > 或空格」，避开 oMathPara。
+    pat = re.compile(r'<m:oMath(?=[\s>])[^>]*>.*?</m:oMath>', re.S)
     if not pat.search(frag):
         return None
 
