@@ -310,6 +310,12 @@ class MainWindow(QMainWindow):
                 self.btn_shot.setText(f'截图  {actual.upper()}')
             except Exception:
                 pass
+            # 同步到托盘右键菜单（那里也显示热键）
+            try:
+                if self._tray is not None:
+                    self._tray.set_hotkey(actual)
+            except Exception:
+                pass
         else:
             self._hotkey_label = ''
             self.statusBar().showMessage('全局热键未生效', 10000)
@@ -576,6 +582,11 @@ class MainWindow(QMainWindow):
                 self.btn_shot.setText(f'截图  {new_combo.upper()}')
             except Exception:
                 pass
+            try:
+                if self._tray is not None:
+                    self._tray.set_hotkey(new_combo)
+            except Exception:
+                pass
         else:
             # 注册失败 → 回滚到旧热键，别让用户以为改成功了
             s = get_settings()
@@ -592,6 +603,11 @@ class MainWindow(QMainWindow):
                     self._actual_hotkey = old_combo
                     self._hotkey_label = old_combo.upper()
                     rollback_ok = True
+                    try:
+                        if self._tray is not None:
+                            self._tray.set_hotkey(old_combo)
+                    except Exception:
+                        pass
 
             reason = err or '未知原因'
             tip = '已恢复原来的热键。' if rollback_ok else '原热键也无法恢复，请重新选择一个。'

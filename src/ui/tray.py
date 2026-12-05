@@ -59,6 +59,9 @@ class TrayIcon(QObject):
 
     def __init__(self, icon_path: str | None = None):
         super().__init__()
+        self._hotkey = ''      # 主窗口注册后通过 set_hotkey() 传入
+        self._hotkey_set = False   # 区分「没设过」和「设成空」
+        self._menu = None
         if icon_path:
             icon = QIcon(icon_path)
         else:
@@ -80,9 +83,10 @@ class TrayIcon(QObject):
     def _build_menu(self):
         menu = QMenu()
 
-        a_cap = QAction('截图识别  (Ctrl+Alt+Q)', menu)
-        a_cap.triggered.connect(self.requestCapture)
-        menu.addAction(a_cap)
+        # 文字里的热键要跟着设置变，所以每次弹出前刷新
+        self._a_cap = QAction('截图识别', menu)
+        self._a_cap.triggered.connect(self.requestCapture)
+        menu.addAction(self._a_cap)
 
         a_show = QAction('显示主窗口', menu)
         a_show.triggered.connect(self.requestShow)
@@ -98,7 +102,47 @@ class TrayIcon(QObject):
         a_quit.triggered.connect(self.requestQuit)
         menu.addAction(a_quit)
 
+        # 菜单即将显示 → 用当前热键重写第一项
+        menu.aboutToShow.connect(self._refresh_capture_label)
+
+        self._menu = menu
         self._tray.setContextMenu(menu)
+
+    def _refresh_capture_label(self):
+        """把「截图识别 (Ctrl+Alt+Q)」里的组合键刷成当前设置的"""
+        combo = self._current_hotkey()
+        if combo:
+            self._a_cap.setText(f'截图识别  ({combo.upper()})')
+        else:
+            self._a_cap.setText('截图识别')
+
+    def _current_hotkey(self) -> str:
+        """
+        读当前生效的热键。
+
+        优先用 set_hotkey() 显式传入的值，没有则回落到设置文件。
+        注意：必须区分「还没设过」和「设成了空」——
+        后者代表热键注册失败，菜单就该不显示组合键，
+        不能让空值回落到设置文件里那个已经失效的旧值。
+        """
+        if self._hotkey_set:
+            return self._hotkey
+        try:
+            from ..settings import get_settings
+            return get_settings().hotkey or ''
+        except Exception:
+            return ''
+
+    def set_hotkey(self, combo: str):
+        """
+        更新菜单里显示的热键（主窗口注册成功后调用）。
+
+        只改显示，不负责注册 —— 注册是 WinHotkey 的事。
+        传入空字符串表示「当前没有生效的热键」，菜单不显示括号。
+        """
+        self._hotkey = (combo or '').strip().lower()
+        self._hotkey_set = True
+        self._refresh_capture_label()
 
     def _on_activated(self, reason):
         # 双击或单击都能唤出窗口
